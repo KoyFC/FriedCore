@@ -94,6 +94,10 @@ namespace fried::core
         bool compressExecutable() const;
         // The platforms the project declares, which the engine refuses to build for any other. Empty when it declares none, which is every platform.
         std::vector<Platform> declaredPlatforms() const;
+        // The backend the project chooses for a module for every platform, empty when it leaves the module's default.
+        std::string moduleBackend(const std::string &module) const;
+        // The backend one platform's profile chooses for a module, empty when it inherits the project's choice.
+        std::string moduleBackend(Platform platform, const std::string &module) const;
         // Whether the engine builds the project for the platform: true for all of them when none is declared.
         bool declares(Platform platform) const;
 
@@ -120,6 +124,9 @@ namespace fried::core
         void setPrecision(Platform platform, Precision value);
         // Declaring every platform is declaring none, so that leaves no key behind. An empty list is not written either, since the engine refuses it.
         void setDeclaredPlatforms(const std::vector<Platform> &platforms);
+        // An empty backend removes the choice. A platform's choice that equals the project's is not written either, and a module map left empty goes with its last key.
+        void setModuleBackend(const std::string &module, const std::string &backend);
+        void setModuleBackend(Platform platform, const std::string &module, const std::string &backend);
         void setOptimize(Platform platform, Optimize value);
         // Only a link time optimization turned on is written.
         void setLto(Platform platform, bool value);

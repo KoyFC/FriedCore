@@ -381,3 +381,21 @@ TEST_CASE("link time optimization and the packed executable are off until turned
     project.setCompressExecutable(false);
     CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");
 }
+
+TEST_CASE("the backend of a module is chosen for every platform and overridden by a profile")
+{
+    Project project = parsed(R"({"name": "Sample"})");
+    CHECK(project.moduleBackend("physics2d").empty());
+    CHECK(project.moduleBackend(Platform::Pc, "physics2d").empty());
+
+    project.setModuleBackend("physics2d", "kinematic");
+    project.setModuleBackend(Platform::Pc, "physics2d", "box2d");
+    project.setModuleBackend(Platform::NintendoDs, "physics2d", "kinematic");
+    CHECK(project.moduleBackend("physics2d") == "kinematic");
+    CHECK(project.moduleBackend(Platform::Pc, "physics2d") == "box2d");
+    CHECK(project.moduleBackend(Platform::NintendoDs, "physics2d").empty());
+
+    project.setModuleBackend(Platform::Pc, "physics2d", "");
+    project.setModuleBackend("physics2d", "");
+    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");
+}

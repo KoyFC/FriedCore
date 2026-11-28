@@ -693,6 +693,31 @@ namespace fried::core
         assignProfileFlag(m_root, platformKey(Platform::Pc), "compressExecutable", value);
     }
 
+    std::string Project::moduleBackend(const std::string &module) const
+    {
+        return nested(m_root, "modules", module);
+    }
+
+    std::string Project::moduleBackend(Platform platform, const std::string &module) const
+    {
+        return stringOf(sectionOf(profileOf(m_root, platformKey(platform)), "modules"), module);
+    }
+
+    void Project::setModuleBackend(const std::string &module, const std::string &backend)
+    {
+        assignNested(m_root, "modules", module, backend);
+    }
+
+    void Project::setModuleBackend(Platform platform, const std::string &module, const std::string &backend)
+    {
+        std::string key = platformKey(platform);
+        Json profile = profileOf(m_root, key);
+        Json modules = sectionOf(profile, "modules");
+        assign(modules, module, backend == moduleBackend(module) ? std::string() : backend);
+        assignSection(profile, "modules", modules);
+        storeProfile(m_root, key, profile);
+    }
+
     bool Project::declares(Platform platform) const
     {
         std::vector<Platform> declared = declaredPlatforms();
