@@ -73,7 +73,7 @@ namespace fried::core
         // The `input` block, the input actions the game declares, as the file has it, or an empty object when there is none. The engine reads it and the editor edits it, so it is kept whole.
         nlohmann::json inputBlock() const;
         std::string vitaTitleId() const;
-        // A line of packaging text a platform's section may give, empty when it falls back to the game's identity.
+        // A line of packaging text a platform's profile may give, empty when it falls back to the game's identity.
         std::string packagingText(const std::string &section, const std::string &key) const;
         // The top-level "display", which every platform shares.
         DisplaySettings display() const;
@@ -84,11 +84,11 @@ namespace fried::core
         // The fixed steps a second a game runs its physics at. The engine reads 60 when the project does not say, and so does this.
         int physicsRate() const;
         static constexpr int s_defaultPhysicsRate = 60;
-        // How wide the numbers of the game's Haxe code are on the platform, which is the "precision" of its section: "single" makes Haxe's Float a 32-bit float and "double" leaves it a 64-bit double. The DS has no floating point unit and defaults to single, every other platform to double, and a missing or unknown value is the default.
+        // How wide the numbers of the game's Haxe code are on the platform, which is the "precision" of its profile: "single" makes Haxe's Float a 32-bit float and "double" leaves it a 64-bit double. The DS has no floating point unit and defaults to single, every other platform to double, and a missing or unknown value is the default.
         Precision precision(Platform platform) const;
-        // How the platform's build is optimized: speed unless its section says size. Only a size is written.
+        // How the platform's build is optimized: speed unless its profile says size. Only a size is written.
         Optimize optimize(Platform platform) const;
-        // Whether the build for the platform is linked with link time optimization, which is off unless its section turns it on.
+        // Whether the build for the platform is linked with link time optimization, which is off unless its profile turns it on.
         bool lto(Platform platform) const;
         // Whether the computer's executable is packed with UPX once it is built, which is off unless the pc section turns it on.
         bool compressExecutable() const;

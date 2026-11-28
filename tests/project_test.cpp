@@ -39,9 +39,11 @@ TEST_CASE("a project file gives its identity and one display for every platform"
         "window": {"title": "Sample!"},
         "startScene": "main",
         "display": {"mode": "pixel", "width": 640, "height": 480, "filter": "linear"},
-        "vita": {"titleId": "SAMP00001"},
-        "3ds": {"description": "A sample"},
-        "nds": {"display": {"mode": "default"}}
+        "platforms": {
+            "vita": {"titleId": "SAMP00001"},
+            "3ds": {"description": "A sample"},
+            "nds": {"display": {"mode": "default"}}
+        }
     })");
 
     CHECK(project.name() == "Sample");
@@ -82,6 +84,20 @@ TEST_CASE("a file the manager saved is written back byte for byte")
     CHECK(parsed(original).text() == original);
 }
 
+TEST_CASE("a file in the old per-platform layout is read as profiles and saved in the new one")
+{
+    std::string old = TemporaryDirectory::readFile(s_data + "/old_layout.project.fried");
+    Project project = parsed(old);
+    CHECK(project.vitaTitleId() == "FRIE00001");
+    CHECK(project.declaredPlatforms().size() == fried::core::s_platforms.size());
+
+    Project listed = parsed(R"({"platforms": ["pc", "nds"], "nds": {"lto": true}, "vita": {"titleId": "X"}})");
+    CHECK(listed.declaredPlatforms() == std::vector<Platform>{Platform::Pc, Platform::NintendoDs});
+    CHECK(listed.lto(Platform::NintendoDs));
+    CHECK(listed.vitaTitleId().empty());
+    CHECK(asJson(listed) == "{\n\t\"platforms\": {\n\t\t\"nds\": {\n\t\t\t\"lto\": true\n\t\t},\n\t\t\"pc\": {}\n\t}\n}\n");
+}
+
 TEST_CASE("saving keeps the keys the model does not know")
 {
     TemporaryDirectory directory("project-save");
@@ -95,7 +111,7 @@ TEST_CASE("saving keeps the keys the model does not know")
     REQUIRE(project.save(&error));
 
     CHECK(directory.read("project.fried") ==
-          "gameClass: Main\nname: New\nswitch:\n  custom: 3\nvita:\n  titleId: FRIE00002\n");
+          "gameClass: Main\nname: New\nplatforms:\n  3ds: {}\n  android: {}\n  cg50: {}\n  nds: {}\n  pc: {}\n  switch: {custom: 3}\n  vita: {titleId: FRIE00002}\n  web: {}\n");
     CHECK_FALSE(std::filesystem::exists(directory.path() + "/project.fried.tmp"));
 }
 
@@ -112,14 +128,14 @@ TEST_CASE("the template's project file keeps everything through a save")
 
 TEST_CASE("an emptied value removes its key, and its section with the last key")
 {
-    Project project = parsed(R"({"name": "Sample", "window": {"title": "T"}, "nds": {"subtitle1": "a", "subtitle2": "b"}})");
+    Project project = parsed(R"({"name": "Sample", "window": {"title": "T"}, "platforms": {"nds": {"subtitle1": "a", "subtitle2": "b"}}})");
     project.setWindowTitle("");
     project.setPackagingText("nds", "subtitle1", "");
     project.setStartScene("");
-    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\",\n\t\"nds\": {\n\t\t\"subtitle2\": \"b\"\n\t}\n}\n");
+    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\",\n\t\"platforms\": {\n\t\t\"nds\": {\n\t\t\t\"subtitle2\": \"b\"\n\t\t}\n\t}\n}\n");
 
     project.setPackagingText("nds", "subtitle2", "");
-    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");
+    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\",\n\t\"platforms\": {\n\t\t\"nds\": {}\n\t}\n}\n");
 }
 
 TEST_CASE("the display is written without a size in the default mode and left alone when unchanged")
@@ -135,9 +151,9 @@ TEST_CASE("the display is written without a size in the default mode and left al
 
 TEST_CASE("a platform's own display is dropped, and its section with it when nothing else is there")
 {
-    Project project = parsed(R"({"switch": {"display": {"filter": "nearest"}}, "vita": {"display": {"filter": "nearest"}, "titleId": "FRIE00001"}})");
+    Project project = parsed(R"({"platforms": {"switch": {"display": {"filter": "nearest"}}, "vita": {"display": {"filter": "nearest"}, "titleId": "FRIE00001"}}})");
     project.dropPlatformDisplays();
-    CHECK(asJson(project) == "{\n\t\"vita\": {\n\t\t\"titleId\": \"FRIE00001\"\n\t}\n}\n");
+    CHECK(asJson(project) == "{\n\t\"platforms\": {\n\t\t\"switch\": {},\n\t\t\"vita\": {\n\t\t\t\"titleId\": \"FRIE00001\"\n\t\t}\n\t}\n}\n");
 }
 
 TEST_CASE("identity, version and title id are checked the way packaging needs them")
@@ -221,7 +237,8 @@ TEST_CASE("the precision is single on the DS and double elsewhere, and only anot
     project.setPrecision(Platform::NintendoDs, Precision::Double);
     CHECK(project.precision(Platform::NintendoDs) == Precision::Double);
     CHECK(project.precision(Platform::Pc) == Precision::Double);
-    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\",\n\t\"nds\": {\n\t\t\"precision\": \"double\"\n\t}\n}\n");
+    CHECK(project.declaredPlatforms().size() == fried::core::s_platforms.size());
+    CHECK(nlohmann::json::parse(asJson(project))["platforms"]["nds"] == nlohmann::json{{"precision", "double"}});
 
     project.setPrecision(Platform::NintendoDs, Precision::Single);
     CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");
@@ -231,7 +248,7 @@ TEST_CASE("the precision is single on the DS and double elsewhere, and only anot
     project.setPrecision(Platform::Nintendo3ds, Precision::Double);
     CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");
 
-    CHECK(parsed(R"({"nds": {"precision": "quad"}})").precision(Platform::NintendoDs) == Precision::Single);
+    CHECK(parsed(R"({"platforms": {"nds": {"precision": "quad"}}})").precision(Platform::NintendoDs) == Precision::Single);
     CHECK(parsed(R"({"pc": {"precision": 32}})").precision(Platform::Pc) == Precision::Double);
     CHECK(parsed(R"({"pc": {"precision": "single", "other": 1}})").precision(Platform::Pc) == Precision::Single);
 }
@@ -289,7 +306,7 @@ TEST_CASE("a project declares no platforms unless it says so, which is every one
     CHECK(project.declares(Platform::Pc));
     CHECK(project.declares(Platform::NintendoDs));
     CHECK_FALSE(project.declares(Platform::Vita));
-    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\",\n\t\"platforms\": [\n\t\t\"pc\",\n\t\t\"nds\"\n\t]\n}\n");
+    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\",\n\t\"platforms\": {\n\t\t\"nds\": {},\n\t\t\"pc\": {}\n\t}\n}\n");
 
     project.setDeclaredPlatforms({});
     CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");
@@ -298,7 +315,13 @@ TEST_CASE("a project declares no platforms unless it says so, which is every one
     project.setDeclaredPlatforms(std::vector<Platform>(fried::core::s_platforms.begin(), fried::core::s_platforms.end()));
     CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");
 
-    CHECK(parsed(R"({"platforms": ["web", "gamecube"]})").declaredPlatforms() == std::vector<Platform>{Platform::Web});
+    CHECK(parsed(R"({"platforms": {"web": {}, "gamecube": {}}})").declaredPlatforms() == std::vector<Platform>{Platform::Web});
+
+    project.setDeclaredPlatforms({Platform::Pc, Platform::Vita});
+    project.setVitaTitleId("FRIE00001");
+    project.setDeclaredPlatforms({Platform::Vita, Platform::Web});
+    CHECK(project.vitaTitleId() == "FRIE00001");
+    CHECK(project.declaredPlatforms() == std::vector<Platform>{Platform::Vita, Platform::Web});
     CHECK(parsed(R"({"platforms": "pc"})").declaredPlatforms().empty());
 }
 
@@ -336,7 +359,9 @@ TEST_CASE("how a platform is optimized is its default until its section says oth
     project.setOptimize(Platform::NintendoDs, Optimize::Speed);
     CHECK(project.optimize(Platform::Pc) == Optimize::Size);
     CHECK(project.optimize(Platform::NintendoDs) == Optimize::Speed);
-    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\",\n\t\"nds\": {\n\t\t\"optimize\": \"speed\"\n\t},\n\t\"pc\": {\n\t\t\"optimize\": \"size\"\n\t}\n}\n");
+    auto platforms = nlohmann::json::parse(asJson(project))["platforms"];
+    CHECK(platforms["nds"] == nlohmann::json{{"optimize", "speed"}});
+    CHECK(platforms["pc"] == nlohmann::json{{"optimize", "size"}});
     project.setOptimize(Platform::Pc, Optimize::Speed);
     project.setOptimize(Platform::NintendoDs, Optimize::Size);
     CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");
@@ -351,7 +376,7 @@ TEST_CASE("link time optimization and the packed executable are off until turned
     project.setCompressExecutable(true);
     CHECK(project.lto(Platform::Pc));
     CHECK(project.compressExecutable());
-    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\",\n\t\"pc\": {\n\t\t\"compressExecutable\": true,\n\t\t\"lto\": true\n\t}\n}\n");
+    CHECK(nlohmann::json::parse(asJson(project))["platforms"]["pc"] == nlohmann::json{{"compressExecutable", true}, {"lto", true}});
     project.setLto(Platform::Pc, false);
     project.setCompressExecutable(false);
     CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");

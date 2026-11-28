@@ -4,11 +4,10 @@ display:
   width: 640
 name: Fried Sandbox
 organization: Fried Engine
-switch:
-  display: {filter: nearest}
+platforms:
+  nds: {lto: true}
+  pc: {compressExecutable: true}
+  vita: {titleId: FRIE00001}
 version: "01.00"
-vita:
-  display: {filter: nearest}
-  titleId: FRIE00001
 window:
   title: Fried Engine sandbox !!!

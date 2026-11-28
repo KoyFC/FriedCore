@@ -97,6 +97,140 @@ namespace fried::core
             assignSection(root, key, section);
         }
 
+        // The platforms map holds a profile for each platform the game builds for. A project that has no map declares all of them, so the first profile written fills the map with empty ones to keep it so.
+        Json profileOf(const Json &root, const std::string &key)
+        {
+            auto platforms = root.find("platforms");
+            if (platforms == root.end() || !platforms->is_object())
+            {
+                return Json::object();
+            }
+            auto found = platforms->find(key);
+            return found != platforms->end() && found->is_object() ? *found : Json::object();
+        }
+
+        bool hasProfileMap(const Json &root)
+        {
+            auto platforms = root.find("platforms");
+            return platforms != root.end() && platforms->is_object();
+        }
+
+        // Every platform declared with nothing in its profile is the same as declaring none.
+        void tidyPlatforms(Json &root)
+        {
+            if (!hasProfileMap(root))
+            {
+                return;
+            }
+            const Json &platforms = root["platforms"];
+            if (platforms.size() != s_platforms.size())
+            {
+                return;
+            }
+            for (auto &entry : platforms.items())
+            {
+                if (!entry.value().is_object() || !entry.value().empty())
+                {
+                    return;
+                }
+            }
+            root.erase("platforms");
+        }
+
+        void storeProfile(Json &root, const std::string &key, const Json &profile)
+        {
+            if (!hasProfileMap(root))
+            {
+                if (profile.empty())
+                {
+                    return;
+                }
+                Json all = Json::object();
+                for (Platform platform : s_platforms)
+                {
+                    all[platformKey(platform)] = Json::object();
+                }
+                root["platforms"] = all;
+            }
+            root["platforms"][key] = profile;
+            tidyPlatforms(root);
+        }
+
+        std::string profileText(const Json &root, const std::string &key, const std::string &subKey)
+        {
+            return stringOf(profileOf(root, key), subKey);
+        }
+
+        void assignProfileText(Json &root, const std::string &key, const std::string &subKey, const std::string &value)
+        {
+            Json profile = profileOf(root, key);
+            assign(profile, subKey, value);
+            storeProfile(root, key, profile);
+        }
+
+        bool profileFlag(const Json &root, const std::string &key, const std::string &subKey)
+        {
+            Json profile = profileOf(root, key);
+            auto found = profile.find(subKey);
+            return found != profile.end() && found->is_boolean() && found->get<bool>();
+        }
+
+        void assignProfileFlag(Json &root, const std::string &key, const std::string &subKey, bool value)
+        {
+            Json profile = profileOf(root, key);
+            if (value)
+            {
+                profile[subKey] = true;
+            }
+            else
+            {
+                profile.erase(subKey);
+            }
+            storeProfile(root, key, profile);
+        }
+
+        // The old layout listed the platforms and kept each one's settings in a section of the root. Without a list it declared them all.
+        void migratePlatforms(Json &root)
+        {
+            auto list = root.find("platforms");
+            bool isList = list != root.end() && list->is_array();
+            bool hasSections = false;
+            for (Platform platform : s_platforms)
+            {
+                auto section = root.find(platformKey(platform));
+                hasSections = hasSections || (section != root.end() && section->is_object());
+            }
+            if (!isList && !hasSections)
+            {
+                return;
+            }
+            if (list != root.end() && !isList)
+            {
+                return;
+            }
+            Json map = Json::object();
+            for (Platform platform : s_platforms)
+            {
+                std::string key = platformKey(platform);
+                bool listed = !isList;
+                if (isList)
+                {
+                    for (const Json &entry : *list)
+                    {
+                        listed = listed || (entry.is_string() && entry.get<std::string>() == key);
+                    }
+                }
+                auto section = root.find(key);
+                if (listed)
+                {
+                    map[key] = section != root.end() && section->is_object() ? *section : Json::object();
+                }
+                root.erase(key);
+            }
+            root["platforms"] = map;
+            tidyPlatforms(root);
+        }
+
         Json displayObject(const DisplaySettings &display)
         {
             Json object = Json::object();
@@ -201,6 +335,7 @@ namespace fried::core
             return false;
         }
 
+        migratePlatforms(root);
         m_directory = directory;
         m_root = std::move(root);
         return true;
@@ -323,12 +458,12 @@ namespace fried::core
 
     std::string Project::vitaTitleId() const
     {
-        return nested(m_root, "vita", "titleId");
+        return profileText(m_root, "vita", "titleId");
     }
 
     std::string Project::packagingText(const std::string &section, const std::string &key) const
     {
-        return nested(m_root, section, key);
+        return profileText(m_root, section, key);
     }
 
     // A key of the wrong type is read as missing, which is how the engine's build treats it.
@@ -433,12 +568,12 @@ namespace fried::core
 
     void Project::setVitaTitleId(const std::string &value)
     {
-        assignNested(m_root, "vita", "titleId", value);
+        assignProfileText(m_root, "vita", "titleId", value);
     }
 
     void Project::setPackagingText(const std::string &section, const std::string &key, const std::string &value)
     {
-        assignNested(m_root, section, key, value);
+        assignProfileText(m_root, section, key, value);
     }
 
     // Left untouched when unchanged, so a display written by hand keeps its shape.
@@ -489,20 +624,16 @@ namespace fried::core
     std::vector<Platform> Project::declaredPlatforms() const
     {
         std::vector<Platform> declared;
-        auto found = m_root.find("platforms");
-        if (found == m_root.end() || !found->is_array())
+        if (!hasProfileMap(m_root))
         {
             return declared;
         }
+        const Json &map = m_root["platforms"];
         for (Platform platform : s_platforms)
         {
-            for (const Json &entry : *found)
+            if (map.contains(platformKey(platform)))
             {
-                if (entry.is_string() && entry.get<std::string>() == platformKey(platform))
-                {
-                    declared.push_back(platform);
-                    break;
-                }
+                declared.push_back(platform);
             }
         }
         return declared;
@@ -510,7 +641,7 @@ namespace fried::core
 
     Precision Project::precision(Platform platform) const
     {
-        std::string value = nested(m_root, platformKey(platform), "precision");
+        std::string value = profileText(m_root, platformKey(platform), "precision");
         if (value == precisionKey(Precision::Single))
         {
             return Precision::Single;
@@ -524,12 +655,12 @@ namespace fried::core
 
     void Project::setPrecision(Platform platform, Precision value)
     {
-        assignNested(m_root, platformKey(platform), "precision", value == defaultPrecision(platform) ? std::string() : precisionKey(value));
+        assignProfileText(m_root, platformKey(platform), "precision", value == defaultPrecision(platform) ? std::string() : precisionKey(value));
     }
 
     Optimize Project::optimize(Platform platform) const
     {
-        std::string value = nested(m_root, platformKey(platform), "optimize");
+        std::string value = profileText(m_root, platformKey(platform), "optimize");
         if (value == optimizeKey(Optimize::Size))
         {
             return Optimize::Size;
@@ -539,27 +670,27 @@ namespace fried::core
 
     void Project::setOptimize(Platform platform, Optimize value)
     {
-        assignNested(m_root, platformKey(platform), "optimize", value == defaultOptimize(platform) ? std::string() : optimizeKey(value));
+        assignProfileText(m_root, platformKey(platform), "optimize", value == defaultOptimize(platform) ? std::string() : optimizeKey(value));
     }
 
     bool Project::lto(Platform platform) const
     {
-        return flagOf(m_root, platformKey(platform), "lto");
+        return profileFlag(m_root, platformKey(platform), "lto");
     }
 
     void Project::setLto(Platform platform, bool value)
     {
-        assignFlag(m_root, platformKey(platform), "lto", value);
+        assignProfileFlag(m_root, platformKey(platform), "lto", value);
     }
 
     bool Project::compressExecutable() const
     {
-        return flagOf(m_root, platformKey(Platform::Pc), "compressExecutable");
+        return profileFlag(m_root, platformKey(Platform::Pc), "compressExecutable");
     }
 
     void Project::setCompressExecutable(bool value)
     {
-        assignFlag(m_root, platformKey(Platform::Pc), "compressExecutable", value);
+        assignProfileFlag(m_root, platformKey(Platform::Pc), "compressExecutable", value);
     }
 
     bool Project::declares(Platform platform) const
@@ -570,22 +701,21 @@ namespace fried::core
 
     void Project::setDeclaredPlatforms(const std::vector<Platform> &platforms)
     {
-        Json list = Json::array();
+        Json map = Json::object();
         for (Platform platform : s_platforms)
         {
             if (std::find(platforms.begin(), platforms.end(), platform) != platforms.end())
             {
-                list.push_back(platformKey(platform));
+                map[platformKey(platform)] = profileOf(m_root, platformKey(platform));
             }
         }
-        if (list.empty() || list.size() == s_platforms.size())
+        if (map.empty())
         {
             m_root.erase("platforms");
+            return;
         }
-        else
-        {
-            m_root["platforms"] = list;
-        }
+        m_root["platforms"] = map;
+        tidyPlatforms(m_root);
     }
 
     void Project::dropPlatformDisplays()
@@ -593,11 +723,11 @@ namespace fried::core
         for (Platform platform : s_platforms)
         {
             std::string key = platformKey(platform);
-            Json section = sectionOf(m_root, key);
-            if (section.contains(s_displayKey))
+            Json profile = profileOf(m_root, key);
+            if (profile.contains(s_displayKey))
             {
-                section.erase(s_displayKey);
-                assignSection(m_root, key, section);
+                profile.erase(s_displayKey);
+                storeProfile(m_root, key, profile);
             }
         }
     }
