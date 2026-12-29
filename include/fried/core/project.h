@@ -29,6 +29,13 @@ namespace fried::core
     const std::vector<std::string> &displayModes();
     const std::vector<std::string> &displayFilters();
 
+    // What a project builds, the "type" of its project.fried. An app leaves the engine's optional modules off unless the project turns them on.
+    enum class ProjectType
+    {
+        Game,
+        App
+    };
+
     // A project's project.fried, read and written the way the engine's build reads it.
     class Project
     {
@@ -60,6 +67,10 @@ namespace fried::core
         std::string assetsDirectory() const { return m_directory + "/assets"; }
         std::string scenesDirectory() const { return m_directory + "/assets/scenes"; }
 
+        // A project is a game when the key is missing or holds a value that is not a type.
+        ProjectType type() const;
+        // What is wrong with the "type" the file gives, or an empty string.
+        std::string typeProblem() const;
         std::string name() const;
         std::string organization() const;
         std::string version() const;
@@ -101,6 +112,8 @@ namespace fried::core
         // Whether the engine builds the project for the platform: true for all of them when none is declared.
         bool declares(Platform platform) const;
 
+        // Only an app is written, so a game leaves no key behind.
+        void setType(ProjectType value);
         // An empty value removes the key, which the engine reads as undeclared.
         void setName(const std::string &value);
         void setOrganization(const std::string &value);

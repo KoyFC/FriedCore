@@ -414,6 +414,22 @@ namespace fried::core
         return std::string();
     }
 
+    ProjectType Project::type() const
+    {
+        return stringOf(m_root, "type") == "app" ? ProjectType::App : ProjectType::Game;
+    }
+
+    std::string Project::typeProblem() const
+    {
+        auto found = m_root.find("type");
+        if (found == m_root.end() || *found == "game" || *found == "app")
+        {
+            return std::string();
+        }
+        std::string value = found->is_string() ? found->get<std::string>() : found->dump();
+        return std::string(s_fileName) + " gives \"type\" the value \"" + value + "\", which is not one of: game, app.";
+    }
+
     std::string Project::name() const
     {
         return stringOf(m_root, "name");
@@ -508,6 +524,11 @@ namespace fried::core
     {
         auto found = m_root.find("physicsRate");
         return found != m_root.end() && found->is_number_integer() && found->get<int>() > 0 ? found->get<int>() : s_defaultPhysicsRate;
+    }
+
+    void Project::setType(ProjectType value)
+    {
+        assign(m_root, "type", value == ProjectType::App ? "app" : "");
     }
 
     void Project::setName(const std::string &value)

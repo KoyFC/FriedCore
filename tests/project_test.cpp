@@ -399,3 +399,61 @@ TEST_CASE("the backend of a module is chosen for every platform and overridden b
     project.setModuleBackend("physics2d", "");
     CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");
 }
+
+TEST_CASE("a project is a game unless its type says it is an app")
+{
+    Project project = parsed(R"({"name": "Sample"})");
+    CHECK(project.type() == ProjectType::Game);
+    CHECK(project.typeProblem().empty());
+    CHECK(parsed(R"({"type": "game"})").type() == ProjectType::Game);
+    CHECK(parsed(R"({"type": "game"})").typeProblem().empty());
+    CHECK(parsed("type: app\n").type() == ProjectType::App);
+    CHECK(parsed("type: app\n").typeProblem().empty());
+}
+
+TEST_CASE("only an app is written as the project's type")
+{
+    Project project = parsed(R"({"name": "Sample"})");
+    project.setType(ProjectType::App);
+    CHECK(project.type() == ProjectType::App);
+    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\",\n\t\"type\": \"app\"\n}\n");
+    project.setType(ProjectType::Game);
+    CHECK(project.type() == ProjectType::Game);
+    CHECK(asJson(project) == "{\n\t\"name\": \"Sample\"\n}\n");
+}
+
+TEST_CASE("the type survives a save from YAML and from JSON with every other key")
+{
+    for (const char *original : {"gameClass: Main\nname: Sample\ntype: app\n",
+                                 R"({"gameClass": "Main", "name": "Sample", "type": "app"})"})
+    {
+        TemporaryDirectory directory("project-type");
+        directory.write("project.fried", original);
+
+        Project project;
+        std::string error;
+        REQUIRE(project.load(directory.path(), &error));
+        CHECK(project.type() == ProjectType::App);
+        REQUIRE(project.save(&error));
+        CHECK(directory.read("project.fried") == "gameClass: Main\nname: Sample\ntype: app\n");
+    }
+}
+
+TEST_CASE("an unknown type reads as a game, is reported and survives a save")
+{
+    TemporaryDirectory directory("project-unknown-type");
+    directory.write("project.fried", "name: Sample\ntype: tool\n");
+
+    Project project;
+    std::string error;
+    REQUIRE(project.load(directory.path(), &error));
+    CHECK(project.type() == ProjectType::Game);
+    CHECK(project.typeProblem() == "project.fried gives \"type\" the value \"tool\", which is not one of: game, app.");
+    REQUIRE(project.save(&error));
+    CHECK(directory.read("project.fried") == "name: Sample\ntype: tool\n");
+
+    CHECK(parsed(R"({"type": 3})").typeProblem() == "project.fried gives \"type\" the value \"3\", which is not one of: game, app.");
+
+    project.setType(ProjectType::App);
+    CHECK(project.typeProblem().empty());
+}
