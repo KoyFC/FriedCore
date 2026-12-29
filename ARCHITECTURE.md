@@ -14,6 +14,8 @@ FriedCore holds what a tool needs to know about a Fried Engine project, with no 
 
 The file is written with tabs and its keys in alphabetical order, the same bytes the Project Manager has always written, so a save that changes nothing leaves no difference. It is written beside the file and moved over it, so a failed write leaves the project as it was.
 
+`type` is a top-level string, `"game"` or `"app"`, and a missing key means a game. Only `app` is written. Any other value reads as a game and survives a save, and `typeProblem` says what is wrong with it, for a tool to show.
+
 The display follows `ProjectDisplay.cmake`: a project with no `display` uses the `default` mode, which has no size. `s_suggestedDisplay` is only what a tool proposes when a project leaves that mode. A display inside a platform's section is no longer read by the engine, which refuses to build with one, and `dropPlatformDisplays` takes them out.
 
 `vsync` is a top-level boolean that is true when the key is missing or not a boolean. Only `false` is written, so a project that never touched it keeps no key. It matters to a desktop window, and the consoles and the calculator ignore it. `defaultTargetFramerate` is the frame rate a game starts at when vsync is off, `0` and a missing key meaning no limit, and the engine reads it only then: a game that lets its player pick a rate sets it again while it runs.
