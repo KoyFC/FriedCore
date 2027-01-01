@@ -42,6 +42,9 @@ namespace fried::core
 
         // The PATH a build inherits, which a w64devkit build puts its own tools in front of.
         std::string m_path;
+
+        // How many compilers a build runs at once. 0 leaves it to CMake, which for Makefiles is no limit at all.
+        int m_buildJobs = 0;
     };
 
     // The folders a tool installs toolchains of its own in, each empty when it installs none.
@@ -67,6 +70,9 @@ namespace fried::core
 
     // An executable on the PATH by its name, or an empty string. On Windows the name may leave out its extension.
     std::string findExecutable(const std::string &name);
+
+    // One compiler per processor, and no more than one for every 2 GiB of memory. 0 bytes is memory that is not known.
+    int buildJobsFor(int processors, unsigned long long memoryBytes);
 
     // Looks the machine over. Visual Studio is the one thing it does not look for, as asking for it runs a program: a tool that supports it sets m_visualStudioCmake from visualStudioCmake().
     Toolchains detectToolchains(const ManagedTools &managed);

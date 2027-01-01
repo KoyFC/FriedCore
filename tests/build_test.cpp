@@ -43,6 +43,36 @@ namespace
     }
 }
 
+TEST_CASE("a build runs as many compilers as the machine has processors and memory for")
+{
+    constexpr unsigned long long gibibyte = 1ull << 30;
+    CHECK(buildJobsFor(16, 64 * gibibyte) == 16);
+    CHECK(buildJobsFor(16, 15 * gibibyte + gibibyte / 2) == 8);
+    CHECK(buildJobsFor(4, 64 * gibibyte) == 4);
+    CHECK(buildJobsFor(16, gibibyte / 2) == 1);
+    CHECK(buildJobsFor(16, 0) == 16);
+    CHECK(buildJobsFor(0, 0) == 1);
+    CHECK(detectToolchains({}).m_buildJobs >= 1);
+
+    std::string error;
+    Toolchains machine = linuxMachine();
+    machine.m_devkitPro = "/opt/devkitpro";
+    machine.m_buildJobs = 8;
+    for (BuildTarget target : {BuildTarget::Pc, BuildTarget::Nintendo3ds})
+    {
+        Commands commands = commandsOf(Build::steps(target, BuildType::Release, false, "/game", "build", machine, &error));
+        REQUIRE(commands.size() == 3);
+        CHECK(commands[2] == std::vector<std::string>{"cmake", "--build", "build", "--config", "Release", "--parallel", "8"});
+    }
+
+    Toolchains windows = windowsMachine();
+    windows.m_w64devkit = "C:/w64devkit";
+    windows.m_buildJobs = 8;
+    Commands commands = commandsOf(Build::steps(BuildTarget::Pc, BuildType::Release, false, "/game", "build", windows, &error));
+    REQUIRE(commands.size() == 3);
+    CHECK(commands[2].back() == "8");
+}
+
 TEST_CASE("a PC build compiles the Haxe side, configures and builds")
 {
     std::string error;

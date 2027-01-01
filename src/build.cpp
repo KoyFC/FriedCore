@@ -132,8 +132,16 @@ namespace fried::core
             return file;
         }
 
+        void limitJobs(BuildStep *build, int jobs)
+        {
+            if (jobs > 0)
+            {
+                build->m_arguments.push_back(std::to_string(jobs));
+            }
+        }
+
         std::vector<BuildStep> pipeline(const std::string &sourceDirectory, const std::string &buildTree, BuildType type,
-                                        const std::vector<std::string> &configureExtras, const std::string &cmake = "cmake")
+                                        const std::vector<std::string> &configureExtras, int jobs, const std::string &cmake = "cmake")
         {
             std::string typeName = buildTypeName(type);
 
@@ -145,6 +153,7 @@ namespace fried::core
             BuildStep build;
             build.m_arguments = {cmake, "--build", buildTree, "--config", typeName, "--parallel"};
 
+            limitJobs(&build, jobs);
             return {configure, build};
         }
 
@@ -173,6 +182,7 @@ namespace fried::core
 
             BuildStep build;
             build.m_arguments = {cmake, "--build", buildTree, "--parallel"};
+            limitJobs(&build, toolchains.m_buildJobs);
 
             std::vector<BuildStep> steps = {configure, build};
             std::string path = native(joined(toolchains.m_w64devkit, "bin"), HostSystem::Windows) + ";" + toolchains.m_path;
@@ -188,7 +198,7 @@ namespace fried::core
         {
             if (!toolchains.m_visualStudioCmake.empty())
             {
-                return pipeline(sourceDirectory, buildTree, type, configureExtras, toolchains.m_visualStudioCmake);
+                return pipeline(sourceDirectory, buildTree, type, configureExtras, toolchains.m_buildJobs, toolchains.m_visualStudioCmake);
             }
             if (!toolchains.m_w64devkit.empty())
             {
@@ -313,7 +323,8 @@ namespace fried::core
                                      {"-DCMAKE_TOOLCHAIN_FILE=" + android::ndkToolchainFile(toolchains.m_androidNdk),
                                       std::string("-DANDROID_ABI=") + android::s_abi,
                                       std::string("-DANDROID_PLATFORM=") + android::s_minPlatform,
-                                      "-DFRIED_ANDROID_SDK=" + toolchains.m_androidSdk, "-DFRIED_JAVA_HOME=" + toolchains.m_javaHome}));
+                                      "-DFRIED_ANDROID_SDK=" + toolchains.m_androidSdk, "-DFRIED_JAVA_HOME=" + toolchains.m_javaHome},
+                                     toolchains.m_buildJobs));
         default:
             toolchain = consoleToolchainFile(platformOf(target), toolchains, error);
         }
@@ -326,7 +337,7 @@ namespace fried::core
             *error = s_noCmake;
             return {};
         }
-        return withHaxe(type, logToFile, pipeline(".", buildDirectory, type, {"-DCMAKE_TOOLCHAIN_FILE=" + toolchain}));
+        return withHaxe(type, logToFile, pipeline(".", buildDirectory, type, {"-DCMAKE_TOOLCHAIN_FILE=" + toolchain}, toolchains.m_buildJobs));
     }
 
     std::vector<BuildStep> Build::cmakeSteps(const std::string &sourceDirectory, const std::string &buildDirectory, BuildType type,
@@ -341,7 +352,7 @@ namespace fried::core
             *error = s_noCmake;
             return {};
         }
-        return pipeline(sourceDirectory, buildDirectory, type, configureExtras);
+        return pipeline(sourceDirectory, buildDirectory, type, configureExtras, toolchains.m_buildJobs);
     }
 
     std::string Build::executablePath(const std::string &buildDirectory, const std::string &name, BuildType type, const Toolchains &toolchains)

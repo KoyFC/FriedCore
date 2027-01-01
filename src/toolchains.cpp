@@ -12,6 +12,15 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace fried::core
 {
     namespace
@@ -25,6 +34,25 @@ namespace fried::core
         {
             const char *value = std::getenv(name);
             return value != nullptr ? std::string(value) : std::string();
+        }
+
+        unsigned long long machineMemory()
+        {
+#ifdef _WIN32
+            MEMORYSTATUSEX status;
+            status.dwLength = sizeof(status);
+            return GlobalMemoryStatusEx(&status) ? status.ullTotalPhys : 0;
+#else
+            long pages = sysconf(_SC_PHYS_PAGES);
+            long pageSize = sysconf(_SC_PAGESIZE);
+            return pages > 0 && pageSize > 0 ? (unsigned long long)pages * (unsigned long long)pageSize : 0;
+#endif
+        }
+
+        int machineBuildJobs()
+        {
+            int chosen = std::atoi(variable("CMAKE_BUILD_PARALLEL_LEVEL").c_str());
+            return chosen > 0 ? chosen : buildJobsFor((int)std::thread::hardware_concurrency(), machineMemory());
         }
 
         std::vector<std::string> split(const std::string &text, char separator)
@@ -120,6 +148,18 @@ namespace fried::core
         return std::string();
     }
 
+    int buildJobsFor(int processors, unsigned long long memoryBytes)
+    {
+        constexpr unsigned long long gibibyte = 1ull << 30;
+        int jobs = std::max(processors, 1);
+        if (memoryBytes > 0)
+        {
+            // Rounded, since a machine reports a little less than it has.
+            jobs = (int)std::min<unsigned long long>(jobs, std::max((memoryBytes + gibibyte) / (2 * gibibyte), 1ull));
+        }
+        return jobs;
+    }
+
     Toolchains detectToolchains(const ManagedTools &managed)
     {
         Toolchains toolchains;
@@ -130,6 +170,7 @@ namespace fried::core
         toolchains.m_haxe = findExecutable("haxe");
         toolchains.m_cmake = findExecutable("cmake");
         toolchains.m_path = variable("PATH");
+        toolchains.m_buildJobs = machineBuildJobs();
 
         // Each candidate has to hold the toolchain file, so a half-finished install is skipped.
         std::string home = homeDirectory();
